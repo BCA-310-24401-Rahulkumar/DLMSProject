@@ -140,6 +140,50 @@
   }
   .topbar-btn:hover { background: #b8963e; transform: translateY(-1px); }
 
+  .dashboard-hero {
+    display: grid; grid-template-columns: 1.8fr 1fr;
+    gap: 24px; background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(255,255,255,0.78));
+    border: 1px solid rgba(201,168,76,0.25);
+    border-radius: 20px; padding: 28px 32px;
+    box-shadow: 0 18px 40px rgba(26,18,9,0.08);
+    margin-bottom: 28px;
+    align-items: center;
+  }
+  .dashboard-hero h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: 2.3rem; margin-bottom: 14px; color: var(--navy);
+    line-height: 1.05;
+  }
+  .dashboard-hero p {
+    font-size: 1rem; color: #4f4d4a; max-width: 580px; margin-bottom: 20px;
+    line-height: 1.8;
+  }
+  .hero-actions {
+    display: flex; flex-wrap: wrap; gap: 12px;
+  }
+  .hero-actions .btn { min-width: 160px; }
+  .hero-visual {
+    min-height: 220px; background: radial-gradient(circle at top left, rgba(201,168,76,0.22), transparent 35%),
+      radial-gradient(circle at bottom right, rgba(74,103,65,0.15), transparent 32%),
+      url('https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=900&q=80') center/cover no-repeat;
+    border-radius: 18px; position: relative;
+    overflow: hidden;
+  }
+  .hero-visual::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.65));
+  }
+  .hero-visual span {
+    position: absolute; bottom: 18px; left: 18px;
+    display: inline-flex; align-items: center;
+    gap: 10px; background: rgba(255,255,255,0.85);
+    padding: 10px 14px; border-radius: 999px;
+    font-size: 0.85rem; color: var(--navy);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 30px rgba(26,18,9,0.08);
+  }
+
   .content { padding: 28px 32px; flex: 1; }
 
   /* ── PAGES ── */
@@ -275,6 +319,15 @@
     overflow-y: auto;
     box-shadow: 0 24px 80px rgba(0,0,0,0.25);
     animation: modalIn 0.25s ease;
+  }
+  .landing-modal {
+    width: 460px; max-width: 92vw;
+  }
+  .landing-modal .form-group input {
+    width: 100%;
+  }
+  .landing-modal .login-note {
+    margin-top: 10px; color: #666; font-size: 0.88rem;
   }
   @keyframes modalIn {
     from { opacity:0; transform:scale(0.94) translateY(16px); }
@@ -434,12 +487,26 @@
       <input type="text" placeholder="Search books, members…" oninput="globalSearch(this.value)">
     </div>
     <button class="topbar-btn" onclick="openQuickAdd()">＋ Quick Add</button>
+    <button class="topbar-btn" onclick="logoutAdmin()">Logout</button>
   </div>
 
   <div class="content">
 
     <!-- DASHBOARD -->
     <div class="page active" id="page-dashboard">
+      <div class="dashboard-hero">
+        <div>
+          <h1>Welcome to the Digital Library Dashboard</h1>
+          <p>Monitor books, members, circulation and overdue activity from one polished interface. The dashboard loads live data from your MySQL database so you can manage the library with confidence.</p>
+          <div class="hero-actions">
+            <button class="btn btn-primary" onclick="navigate('books', document.querySelector('.nav-item:nth-child(2)'))">View Books Catalogue</button>
+            <button class="btn btn-gold" onclick="openQuickAdd()">Add New Book</button>
+          </div>
+        </div>
+        <div class="hero-visual">
+          <span>Live dashboard · Connected to database</span>
+        </div>
+      </div>
       <div class="stats-grid">
         <div class="stat-card gold">
           <div class="stat-icon">📚</div>
@@ -690,32 +757,32 @@
           <div class="form-grid">
             <div class="form-group full">
               <label>Library Name</label>
-              <input type="text" value="College Library">
+              <input id="libraryName" type="text" value="College Library">
             </div>
             <div class="form-group">
               <label>Max Books per Student</label>
-              <input type="number" value="3">
+              <input id="maxBooksPerStudent" type="number" value="3">
             </div>
             <div class="form-group">
               <label>Loan Period (days)</label>
-              <input type="number" value="14">
+              <input id="loanPeriodDays" type="number" value="14">
             </div>
             <div class="form-group">
               <label>Fine per Day (₹)</label>
-              <input type="number" value="5">
+              <input id="finePerDay" type="number" value="5">
             </div>
             <div class="form-group">
               <label>Academic Year</label>
-              <input type="text" value="2025–26">
+              <input id="academicYear" type="text" value="2025–26">
             </div>
             <div class="form-group full">
               <label>Librarian Name</label>
-              <input type="text" value="Prof. Rahul Kumar">
+              <input id="librarianName" type="text" value="Prof. Rahul Kumar">
             </div>
           </div>
           <div class="form-actions">
-            <button class="btn btn-outline">Reset</button>
-            <button class="btn btn-gold" onclick="showToast('Settings saved!','success')">Save Settings</button>
+            <button type="button" class="btn btn-outline" onclick="loadSettings()">Reset</button>
+            <button type="button" class="btn btn-gold" onclick="saveSettings()">Save Settings</button>
           </div>
         </div>
       </div>
@@ -835,6 +902,33 @@
   </div>
 </div>
 
+<!-- LANDING MODAL -->
+<div class="modal-overlay" id="landingModal">
+  <div class="modal landing-modal">
+    <div class="modal-header">
+      <h3 id="landingModalTitle">Login</h3>
+      <button class="modal-close" onclick="hideLandingModal()">✕</button>
+    </div>
+    <div class="modal-body" id="landingModalBody">
+      <div class="form-grid">
+        <div class="form-group full">
+          <label>Email</label>
+          <input type="email" id="landingEmail" placeholder="yourname@example.com">
+        </div>
+        <div class="form-group full">
+          <label>Password</label>
+          <input type="password" id="landingPassword" placeholder="Enter password">
+        </div>
+      </div>
+      <p class="login-note" id="landingModalNote">Access your library dashboard with your credentials.</p>
+      <div class="form-actions">
+        <button class="btn btn-outline" onclick="hideLandingModal()">Cancel</button>
+        <button class="btn btn-gold" onclick="submitLandingModal()">Continue</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- TOAST CONTAINER -->
 <div class="toast-container" id="toastContainer"></div>
 
@@ -864,6 +958,59 @@ async function fetchData() {
   } catch (e) {
     console.error(e);
     showToast('Failed to load data', 'error');
+  }
+}
+
+async function fetchSettings() {
+  try {
+    const res = await fetch('api.php?action=get_settings');
+    const data = await res.json();
+    const settings = data.settings || {};
+
+    document.getElementById('libraryName').value = settings.library_name || 'College Library';
+    document.getElementById('maxBooksPerStudent').value = settings.max_books_per_student || '3';
+    document.getElementById('loanPeriodDays').value = settings.loan_period_days || '14';
+    document.getElementById('finePerDay').value = settings.fine_per_day || '5';
+    document.getElementById('academicYear').value = settings.academic_year || '2025–26';
+    document.getElementById('librarianName').value = settings.librarian_name || 'Prof. Rahul Kumar';
+  } catch (e) {
+    console.error(e);
+    showToast('Failed to load settings', 'error');
+  }
+}
+
+function loadSettings() {
+  fetchSettings();
+  showToast('Settings reset to saved values.', 'success');
+}
+
+async function saveSettings() {
+  try {
+    const payload = {
+      library_name: document.getElementById('libraryName').value.trim(),
+      max_books_per_student: document.getElementById('maxBooksPerStudent').value.trim(),
+      loan_period_days: document.getElementById('loanPeriodDays').value.trim(),
+      fine_per_day: document.getElementById('finePerDay').value.trim(),
+      academic_year: document.getElementById('academicYear').value.trim(),
+      librarian_name: document.getElementById('librarianName').value.trim()
+    };
+
+    const res = await fetch('api.php?action=save_settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await res.json();
+
+    if (result.success) {
+      showToast(result.message || 'Settings saved!', 'success');
+      fetchSettings();
+    } else {
+      showToast(result.error || 'Failed to save settings', 'error');
+    }
+  } catch (e) {
+    console.error(e);
+    showToast('Unable to save settings', 'error');
   }
 }
 
@@ -1247,6 +1394,36 @@ function globalSearch(q) {
 
 function openQuickAdd() { openAddBookModal(); }
 
+function showLandingModal(mode) {
+  const title = document.getElementById('landingModalTitle');
+  const note  = document.getElementById('landingModalNote');
+  const body  = document.getElementById('landingModalBody');
+  const email = document.getElementById('landingEmail');
+  const pass  = document.getElementById('landingPassword');
+  email.value = '';
+  pass.value = '';
+
+  if (mode === 'signup') {
+    title.textContent = 'User Signup';
+    note.textContent = 'Register a new library account. This is a demo UI placeholder.';
+  } else if (mode === 'admin') {
+    title.textContent = 'Admin Login';
+    note.textContent = 'Admin access will be available after backend authentication is implemented.';
+  } else {
+    title.textContent = 'User Login';
+    note.textContent = 'Enter your registered email and password to access the library dashboard.';
+  }
+
+  document.getElementById('landingModal').classList.add('open');
+}
+
+function hideLandingModal() { document.getElementById('landingModal').classList.remove('open'); }
+
+function submitLandingModal() {
+  hideLandingModal();
+  showToast('This demo landing form is not connected yet.', 'success');
+}
+
 function showToast(msg, type = '') {
   const c = document.getElementById('toastContainer');
   const t = document.createElement('div');
@@ -1327,6 +1504,10 @@ function renderCategoryBars() {
   document.getElementById('categoryBars').innerHTML = html;
 }
 
+function logoutAdmin() {
+  window.location.href = 'dashboard.php?logout=1';
+}
+
 /* ============================================================
    SET DEFAULT DATES
 ============================================================ */
@@ -1345,6 +1526,7 @@ function setDefaultDates() {
 window.addEventListener('DOMContentLoaded', () => {
   setDefaultDates();
   fetchData();
+  fetchSettings();
 });
 </script>
 </body>

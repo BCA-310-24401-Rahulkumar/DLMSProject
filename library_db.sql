@@ -14,7 +14,7 @@ USE digital_library;
 -- TABLE: books
 -- ----------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS books (
-  id          VARCHAR(20)  NOT NULL PRIMARY KEY,   -- e.g. B-0041
+  id          VARCHAR(20)  NOT NULL PRIMARY KEY,   -- e.g. B-01
   title       VARCHAR(255) NOT NULL,
   author      VARCHAR(150) NOT NULL,
   isbn        VARCHAR(20)  DEFAULT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS books (
 -- TABLE: members
 -- ----------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS members (
-  id          VARCHAR(20)  NOT NULL PRIMARY KEY,   -- e.g. STU-1023
+  id          VARCHAR(20)  NOT NULL PRIMARY KEY,   -- e.g. STU-01
   name        VARCHAR(150) NOT NULL,
   type        ENUM('Student','Faculty','Staff') NOT NULL DEFAULT 'Student',
   branch      VARCHAR(80)  DEFAULT NULL,
@@ -78,6 +78,60 @@ CREATE TABLE IF NOT EXISTS activity_log (
   detail      VARCHAR(255) DEFAULT NULL,
   created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
+
+-- ----------------------------------------------------------------
+-- TABLE: admins  (admin users for the system)
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS admins (
+  id            INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name          VARCHAR(150) NOT NULL,
+  email         VARCHAR(150) NOT NULL UNIQUE,
+  password      VARCHAR(255) NOT NULL,
+  dob           DATE         DEFAULT NULL,
+  status        ENUM('Active','Inactive') NOT NULL DEFAULT 'Active',
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- ----------------------------------------------------------------
+-- TABLE: dashboard  (precomputed dashboard metrics)
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS dashboard (
+  id            INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  metric_key    VARCHAR(64)  NOT NULL UNIQUE,
+  metric_label  VARCHAR(120) NOT NULL,
+  metric_value  VARCHAR(255) NOT NULL DEFAULT '',
+  details       TEXT         DEFAULT NULL,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- ----------------------------------------------------------------
+-- TABLE: library_settings
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS library_settings (
+  id               INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  setting_key      VARCHAR(100) NOT NULL UNIQUE,
+  setting_value    TEXT         NOT NULL,
+  created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+INSERT INTO library_settings (setting_key, setting_value)
+VALUES
+  ('library_name', 'College Library'),
+  ('max_books_per_student', '3'),
+  ('loan_period_days', '14'),
+  ('fine_per_day', '5'),
+  ('academic_year', '2025–26'),
+  ('librarian_name', 'Prof. Rahul Kumar')
+ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value);
+
+INSERT INTO dashboard (metric_key, metric_label, metric_value, details)
+VALUES
+  ('total_books',   'Total Books',   '0', 'Number of books in inventory'),
+  ('total_members', 'Total Members', '0', 'Registered library members'),
+  ('issued_books',  'Issued Now',    '0', 'Books currently issued'),
+  ('overdue_books', 'Overdue',       '0', 'Books past due date');
 
 -- ----------------------------------------------------------------
 -- SAMPLE DATA — delete these rows before going live

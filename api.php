@@ -51,6 +51,14 @@ switch ($action) {
     case 'report_popular':     reportPopular();     break;
     case 'report_monthly':     reportMonthly();     break;
 
+    case 'get_settings':       getSettings();       break;
+    case 'save_settings':      saveSettings();      break;
+
+    /* ─── ADMIN MANAGEMENT ─────────────────────── */
+    case 'register_admin':     registerAdmin();     break;
+    case 'send_otp':           sendOtp();           break;
+    case 'verify_otp':         verifyOtp();         break;
+
     default:
         http_response_code(400);
         echo json_encode(['success' => false, 'error' => "Unknown action: $action"]);
@@ -73,6 +81,78 @@ function json_err(string $msg, int $code = 400): void {
 function body(): array {
     $raw = file_get_contents('php://input');
     return $raw ? (json_decode($raw, true) ?? []) : [];
+}
+
+function getSettings(): void {
+    $db = getDB();
+    $result = $db->query("SHOW TABLES LIKE 'library_settings'");
+    if (! $result || $result->num_rows === 0) {
+        json_ok(['settings' => []]);
+        return;
+    }
+
+    $rows = [];
+    $stmt = $db->prepare("SELECT setting_key, setting_value FROM library_settings");
+    if (! $stmt) {
+        json_err('Unable to load settings.');
+        return;
+    }
+
+    $stmt->execute();
+    $result = $stmt->get_result();
+    while ($row = $result->fetch_assoc()) {
+        $rows[$row['setting_key']] = $row['setting_value'];
+    }
+    $stmt->close();
+
+    json_ok(['settings' => $rows]);
+}
+
+function saveSettings(): void {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_err('POST method required.', 405);
+        return;
+    }
+
+    $db = getDB();
+    $db->query(
+        "CREATE TABLE IF NOT EXISTS library_settings (
+          id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          setting_key VARCHAR(100) NOT NULL UNIQUE,
+          setting_value TEXT NOT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB"
+    );
+
+    $data = body();
+    $allowed = [
+        'library_name',
+        'max_books_per_student',
+        'loan_period_days',
+        'fine_per_day',
+        'academic_year',
+        'librarian_name'
+    ];
+
+    $stmt = $db->prepare(
+        "INSERT INTO library_settings (setting_key, setting_value)
+         VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = CURRENT_TIMESTAMP"
+    );
+    if (! $stmt) {
+        json_err('Unable to save settings.');
+        return;
+    }
+
+    foreach ($allowed as $key) {
+        $value = trim((string)($data[$key] ?? ''));
+        $stmt->bind_param('ss', $key, $value);
+        $stmt->execute();
+    }
+    $stmt->close();
+
+    json_ok(['message' => 'Settings saved successfully.']);
 }
 
 /** Log an event to activity_log */
@@ -795,4 +875,167 @@ function reportMonthly(): void {
     $row['issued_this_month'] = (int)$q->fetch_assoc()['c'];
 
     json_ok(['data' => $row]);
+}
+
+// ================================================================
+//  ADMIN MANAGEMENT — REGISTER NEW ADMIN
+// ================================================================
+function registerAdmin(): void {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_err('POST method required.', 405);
+        return;
+    }
+
+    $db   = getDB();
+    $data = body();
+
+    $name     = trim($data['name']     ?? '');
+    $email    = trim($data['email']    ?? '');
+    $password = trim($data['password'] ?? '');
+    $dob      = trim($data['dob']      ?? '');
+
+    // Validation
+    if (!$name || !$email || !$password) {
+        json_err('Name, Email, and Password are required.');
+        return;
+    }
+
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        json_err('Invalid email format.');
+        return;
+    }
+
+    if (strlen($password) < 6) {
+        json_err('Password must be at least 6 characters long.');
+        return;
+    }
+
+    // Check if email already exists
+    $check = $db->prepare("SELECT id FROM admins WHERE email = ?");
+    $check->bind_param('s', $email);
+    $check->execute();
+    $result = $check->get_result();
+
+    if ($result->num_rows > 0) {
+        json_err('Email address already registered.');
+        $check->close();
+        return;
+    }
+    $check->close();
+
+    // Hash password
+    $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+
+    // Insert new admin
+    $stmt = $db->prepare(
+        "INSERT INTO admins (name, email, password, dob, status) VALUES (?, ?, ?, ?, 'Active')"
+    );
+
+    if (!$stmt) {
+        json_err('Database error: ' . $db->error, 500);
+        return;
+    }
+
+    $stmt->bind_param('ssss', $name, $email, $hashedPassword, $dob);
+
+    if ($stmt->execute()) {
+        $newAdminId = $db->insert_id;
+        $stmt->close();
+
+        logActivity(
+            'add_member',
+            "New admin registered: $name",
+            "Admin ID: $newAdminId · Email: $email"
+        );
+
+        json_ok([
+            'message' => "Admin '$name' registered successfully.",
+            'admin_id' => $newAdminId,
+            'email' => $email,
+        ]);
+    } else {
+        json_err('Failed to register admin: ' . $stmt->error, 500);
+        $stmt->close();
+    }
+}
+
+// ================================================================
+//  PASSWORD RESET — SEND OTP
+// ================================================================
+function sendOtp(): void {
+    session_start();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_err('POST method required.', 405);
+        return;
+    }
+
+    $data = body();
+    $email = trim($data['email'] ?? '');
+
+    if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        json_err('Invalid email format.');
+        return;
+    }
+
+    $otp = trim($data['otp'] ?? '');
+    if (!$otp || strlen($otp) !== 6 || !ctype_digit($otp)) {
+        json_err('Invalid OTP format.');
+        return;
+    }
+
+    // Store OTP in session (expires in 10 minutes)
+    $_SESSION['otp'] = $otp;
+    $_SESSION['otp_email'] = $email;
+    $_SESSION['otp_time'] = time();
+    $_SESSION['otp_expires'] = time() + (10 * 60); // 10 minutes
+
+    // In production, you would send email here using mail() or a mail service
+    // For demo, we just store it in session
+    json_ok([
+        'message' => "OTP sent to $email",
+        'demo_otp' => $otp // Remove this in production
+    ]);
+}
+
+// ================================================================
+//  PASSWORD RESET — VERIFY OTP
+// ================================================================
+function verifyOtp(): void {
+    session_start();
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        json_err('POST method required.', 405);
+        return;
+    }
+
+    $data = body();
+    $otp = trim($data['otp'] ?? '');
+
+    if (!$otp || strlen($otp) !== 6 || !ctype_digit($otp)) {
+        json_err('Invalid OTP format.');
+        return;
+    }
+
+    // Check if OTP exists in session
+    if (empty($_SESSION['otp']) || empty($_SESSION['otp_expires'])) {
+        json_err('No OTP request found. Please request a new OTP.');
+        return;
+    }
+
+    // Check if OTP has expired
+    if (time() > $_SESSION['otp_expires']) {
+        unset($_SESSION['otp']);
+        unset($_SESSION['otp_email']);
+        unset($_SESSION['otp_time']);
+        unset($_SESSION['otp_expires']);
+        json_err('OTP has expired. Please request a new OTP.');
+        return;
+    }
+
+    // Verify OTP
+    if ($otp === $_SESSION['otp']) {
+        $_SESSION['otp_verified'] = true;
+        json_ok(['message' => 'OTP verified successfully.']);
+    } else {
+        json_err('Invalid OTP. Please try again.');
+    }
 }
